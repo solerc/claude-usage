@@ -1,0 +1,38 @@
+{
+  "name": "claude-usage",
+  "displayName": "Claude Usage",
+  "description": "Mostra o uso do plano Claude (5h / semanal) na barra de status.",
+  "version": "0.2.0",
+  "publisher": "local",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeUsage.refresh",
+        "title": "Claude Usage: Atualizar agora"
+      },
+      {
+        "command": "claudeUsage.showLog",
+        "title": "Claude Usage: Mostrar log"
+      }
+    ],
+    "configuration": {
+      "title": "Claude Usage",
+      "properties": {
+        "claudeUsage.refreshMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "Intervalo, em minutos, entre atualizações automáticas (só com a janela em foco)."
+        }
+      }
+    }
+  }
+}
