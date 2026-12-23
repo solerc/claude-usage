@@ -6,6 +6,10 @@
   "publisher": "local",
   "private": true,
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/solerc/claude-usage"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },

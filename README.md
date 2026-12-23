@@ -28,16 +28,16 @@ Hover for progress bars, time until each limit resets and per-model limits (when
 
 ### Install
 
-1. Download the latest `.vsix` from the repository's **Releases** page.
+1. Download the latest `.vsix` from the [Releases](https://github.com/solerc/claude-usage/releases) page.
 2. Run `code --install-extension claude-usage-<version>.vsix` (or *Extensions › … › Install from VSIX…*).
 3. Run **Developer: Reload Window**.
 
 Or build it yourself:
 
 ```sh
-git clone <this repo>
+git clone https://github.com/solerc/claude-usage.git
 cd claude-usage
-npx @vscode/vsce package --allow-missing-repository
+npx @vscode/vsce package
 code --install-extension claude-usage-<version>.vsix
 ```
 
@@ -81,16 +81,16 @@ Passe o mouse para ver barras de progresso, quanto falta para cada limite reinic
 
 ### Instalação
 
-1. Baixe o `.vsix` mais recente na página **Releases** do repositório.
+1. Baixe o `.vsix` mais recente na página de [Releases](https://github.com/solerc/claude-usage/releases).
 2. Rode `code --install-extension claude-usage-<versão>.vsix` (ou *Extensões › … › Instalar a partir do VSIX…*).
 3. Rode **Developer: Reload Window**.
 
 Ou gere o pacote você mesmo:
 
 ```sh
-git clone <este repositório>
+git clone https://github.com/solerc/claude-usage.git
 cd claude-usage
-npx @vscode/vsce package --allow-missing-repository
+npx @vscode/vsce package
 code --install-extension claude-usage-<versão>.vsix
 ```
 
