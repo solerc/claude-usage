@@ -8,18 +8,113 @@ const path = require('path');
 const TIMEOUT_MS = 30000;
 const WARN_AT = 75;
 const ERROR_AT = 90;
+const ICON = '$(pulse)';
+const MUTED = 'color:var(--vscode-descriptionForeground);';
+
+// ---------- i18n ----------
+
+const STRINGS = {
+  en: {
+    loading: 'Querying Claude usage…',
+    statusError: 'Claude: error',
+    statusNA: 'Claude: limits n/a',
+    weekShort: 'Wk',
+    title: 'Claude usage',
+    queryFailed: 'Could not query usage.',
+    unknownError: 'unknown error',
+    stale: '**Outdated:** the last query failed.',
+    viewLog: 'View log',
+    notAvailable: 'Usage limits are not available for this account.',
+    session: 'Session (5h)',
+    weekly: 'Weekly',
+    byModel: 'By model',
+    model: 'Model',
+    resets: 'Resets {0} · {1}',
+    resetUnknown: 'Reset time unknown',
+    now: 'now',
+    inDays: 'in {0}d',
+    inDaysHours: 'in {0}d {1}h',
+    inHours: 'in {0}h',
+    inHoursMins: 'in {0}h {1}min',
+    inMins: 'in {0} min',
+    tomorrow: 'tomorrow {0}',
+    justNow: 'just now',
+    minsAgo: '{0} min ago',
+    hoursAgo: '{0}h ago',
+    hoursMinsAgo: '{0}h {1}min ago',
+    updated: 'Updated {0}',
+    noData: 'No data yet',
+    refresh: 'Refresh',
+    errTimeout: 'no response after {0}s',
+    errSpawn: 'could not start {0}: {1}',
+    errExit: 'process exited (code {0}) without responding',
+  },
+  'pt-br': {
+    loading: 'Consultando uso do Claude…',
+    statusError: 'Claude: erro',
+    statusNA: 'Claude: limites n/d',
+    weekShort: 'Sem',
+    title: 'Uso do Claude',
+    queryFailed: 'Não foi possível consultar o uso.',
+    unknownError: 'erro desconhecido',
+    stale: '**Desatualizado:** a última consulta falhou.',
+    viewLog: 'Ver log',
+    notAvailable: 'Limites de uso não disponíveis para esta conta.',
+    session: 'Sessão (5h)',
+    weekly: 'Semanal',
+    byModel: 'Por modelo',
+    model: 'Modelo',
+    resets: 'Reinicia {0} · {1}',
+    resetUnknown: 'Reinício desconhecido',
+    now: 'agora',
+    inDays: 'em {0}d',
+    inDaysHours: 'em {0}d {1}h',
+    inHours: 'em {0}h',
+    inHoursMins: 'em {0}h {1}min',
+    inMins: 'em {0} min',
+    tomorrow: 'amanhã {0}',
+    justNow: 'agora mesmo',
+    minsAgo: 'há {0} min',
+    hoursAgo: 'há {0}h',
+    hoursMinsAgo: 'há {0}h {1}min',
+    updated: 'Atualizado {0}',
+    noData: 'Sem dados ainda',
+    refresh: 'Atualizar',
+    errTimeout: 'sem resposta após {0}s',
+    errSpawn: 'falha ao iniciar {0}: {1}',
+    errExit: 'processo saiu (código {0}) sem responder',
+  },
+};
+
+// 'en' | 'pt-br', from the claudeUsage.language setting or VS Code's display language
+function lang() {
+  const setting = String(vscode.workspace.getConfiguration('claudeUsage').get('language') || 'auto').toLowerCase();
+  const l = setting === 'auto' ? String(vscode.env.language || 'en').toLowerCase() : setting;
+  return l.startsWith('pt') ? 'pt-br' : 'en';
+}
+
+function locale() {
+  return lang() === 'pt-br' ? 'pt-BR' : 'en-US';
+}
+
+function t(key, ...args) {
+  const s = STRINGS[lang()][key] || STRINGS.en[key] || key;
+  return s.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
+}
+
+// ---------- state ----------
 
 let item;
 let log;
 let storageDir;
 let timer;
-let ticker;         // re-renderiza o tooltip (tempos relativos) sem consultar
-let inFlight = null;        // promise da consulta em andamento (nunca duas ao mesmo tempo)
-let lastData = null;        // último resultado bom
+let ticker;                 // re-renders the tooltip (relative times) without querying
+let inFlight = null;        // promise of the running query (never two at once)
+let lastData = null;        // last good result
 let lastSuccessAt = null;   // Date
 let lastAttemptAt = 0;      // ms
 let lastError = null;       // string
-let missedTick = false;     // houve tick com a janela sem foco
+let missedTick = false;     // a tick happened while the window was unfocused
 
 function activate(context) {
   log = vscode.window.createOutputChannel('Claude Usage');
@@ -30,28 +125,29 @@ function activate(context) {
   item.name = 'Claude Usage';
   item.command = 'claudeUsage.refresh';
   item.text = '$(sync~spin) Claude';
-  item.tooltip = 'Consultando uso do Claude…';
+  item.tooltip = t('loading');
   item.show();
 
   context.subscriptions.push(
     log,
     item,
-    vscode.commands.registerCommand('claudeUsage.refresh', () => refresh('clique')),
+    vscode.commands.registerCommand('claudeUsage.refresh', () => refresh('click')),
     vscode.commands.registerCommand('claudeUsage.showLog', () => log.show(true)),
     vscode.window.onDidChangeWindowState(s => {
       if (s.focused && (missedTick || Date.now() - lastAttemptAt >= intervalMs())) {
-        refresh('foco');
+        refresh('focus');
       }
     }),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (e.affectsConfiguration('claudeUsage.refreshMinutes')) startTimer();
+      if (e.affectsConfiguration('claudeUsage.language') && !inFlight && (lastData || lastError)) render();
     }),
     { dispose: () => { clearInterval(timer); clearInterval(ticker); } }
   );
 
   startTimer();
   ticker = setInterval(() => { if (!inFlight && (lastData || lastError)) render(); }, 60000);
-  refresh('início');
+  refresh('startup');
 }
 
 function deactivate() {
@@ -59,7 +155,7 @@ function deactivate() {
   clearInterval(ticker);
 }
 
-// ---------- agendamento ----------
+// ---------- scheduling ----------
 
 function intervalMs() {
   const m = Number(vscode.workspace.getConfiguration('claudeUsage').get('refreshMinutes')) || 5;
@@ -87,7 +183,7 @@ function refresh(reason) {
     })
     .catch(err => {
       lastError = (err && err.message) || String(err);
-      logError(`consulta (${reason})`, err);
+      logError(`query (${reason})`, err);
     })
     .finally(() => {
       inFlight = null;
@@ -96,7 +192,7 @@ function refresh(reason) {
   return inFlight;
 }
 
-// ---------- binário ----------
+// ---------- binary ----------
 
 function resolveClaude() {
   const ext = vscode.extensions.getExtension('anthropic.claude-code');
@@ -108,14 +204,14 @@ function resolveClaude() {
     for (const c of candidates) {
       if (fs.existsSync(c)) return c;
     }
-    log.appendLine(`[${ts()}] binário não encontrado em ${ext.extensionPath}; usando "claude" do PATH`);
+    log.appendLine(`[${ts()}] binary not found in ${ext.extensionPath}; using "claude" from PATH`);
   } else {
-    log.appendLine(`[${ts()}] extensão anthropic.claude-code não encontrada; usando "claude" do PATH`);
+    log.appendLine(`[${ts()}] extension anthropic.claude-code not found; using "claude" from PATH`);
   }
   return 'claude';
 }
 
-// ---------- consulta ----------
+// ---------- query ----------
 
 function queryUsage() {
   return new Promise((resolve, reject) => {
@@ -139,7 +235,7 @@ function queryUsage() {
       settled = true;
       clearTimeout(timeout);
       try { proc.stdin.end(); } catch (_) { /* ignore */ }
-      // dá chance de sair sozinho; senão encerra
+      // give it a chance to exit on its own; otherwise kill it
       const killer = setTimeout(() => { try { proc.kill(); } catch (_) { /* ignore */ } }, 3000);
       proc.once('exit', () => clearTimeout(killer));
       if (proc.exitCode !== null || proc.signalCode !== null) clearTimeout(killer);
@@ -147,15 +243,15 @@ function queryUsage() {
     };
 
     const timeout = setTimeout(() => {
-      finish(new Error(`timeout de ${TIMEOUT_MS / 1000}s sem resposta`));
+      finish(new Error(t('errTimeout', TIMEOUT_MS / 1000)));
       try { proc.kill(); } catch (_) { /* ignore */ }
     }, TIMEOUT_MS);
 
-    proc.on('error', e => finish(new Error(`falha ao iniciar ${exe}: ${e.message}`)));
+    proc.on('error', e => finish(new Error(t('errSpawn', exe, e.message))));
     proc.stderr.on('data', d => { if (stderr.length < 4000) stderr += d; });
     proc.on('exit', code => {
       if (!settled) {
-        finish(new Error(`processo saiu (código ${code}) sem responder` + (stderr ? `: ${stderr.trim().slice(0, 500)}` : '')));
+        finish(new Error(t('errExit', code) + (stderr ? `: ${stderr.trim().slice(0, 500)}` : '')));
       }
     });
 
@@ -180,7 +276,7 @@ function queryUsage() {
         return;
       }
     });
-    proc.stdin.on('error', () => { /* processo pode fechar antes; tratado em exit */ });
+    proc.stdin.on('error', () => { /* process may close early; handled on exit */ });
 
     proc.stdin.write(JSON.stringify({
       type: 'control_request',
@@ -207,6 +303,7 @@ function window_(w) {
   return { utilization: u, resetsAt: date(w.resets_at) };
 }
 
+// The interface is experimental: every field may be missing or null.
 function parseUsage(resp) {
   const r = resp && typeof resp === 'object' ? resp : {};
   const rl = r.rate_limits && typeof r.rate_limits === 'object' ? r.rate_limits : {};
@@ -219,17 +316,14 @@ function parseUsage(resp) {
     models: models
       .filter(m => m && typeof m === 'object')
       .map(m => ({
-        name: typeof m.display_name === 'string' && m.display_name ? m.display_name : 'Modelo',
+        name: typeof m.display_name === 'string' && m.display_name ? m.display_name : null,
         utilization: num(m.utilization),
         resetsAt: date(m.resets_at),
       })),
   };
 }
 
-// ---------- interface ----------
-
-const ICON = '$(pulse)';
-const MUTED = 'color:var(--vscode-descriptionForeground);';
+// ---------- UI ----------
 
 function pct(w) {
   return w ? `${Math.round(w.utilization)}%` : '--';
@@ -239,11 +333,11 @@ function render() {
   const stale = !!lastError;
 
   if (!lastData) {
-    item.text = '$(warning) Claude: erro';
+    item.text = `$(warning) ${t('statusError')}`;
     item.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
     const md = newMd();
-    md.appendMarkdown('**Uso do Claude**\n\n$(warning) Não foi possível consultar o uso.\n\n');
-    md.appendMarkdown(muted(esc(lastError || 'erro desconhecido')) + '\n\n---\n\n');
+    md.appendMarkdown(`**${t('title')}**\n\n$(warning) ${t('queryFailed')}\n\n`);
+    md.appendMarkdown(muted(esc(lastError || t('unknownError'))) + '\n\n---\n\n');
     md.appendMarkdown(footer());
     item.tooltip = md;
     return;
@@ -251,8 +345,8 @@ function render() {
 
   const d = lastData;
   const text = d.available
-    ? `5h ${pct(d.fiveHour)} · Sem ${pct(d.sevenDay)}`
-    : 'Claude: limites n/d';
+    ? `5h ${pct(d.fiveHour)} · ${t('weekShort')} ${pct(d.sevenDay)}`
+    : t('statusNA');
   item.text = `${stale ? '$(warning)' : ICON} ${text}`;
 
   const max = Math.max(
@@ -289,7 +383,7 @@ function barColor(p) {
   return '#3794ff';
 }
 
-// barra como SVG embutido (data URI): independe da fonte do tooltip
+// Bar as an inline SVG (data URI), so it does not depend on the tooltip font.
 function barSvg(p) {
   const w = 260, h = 8, r = 4;
   const v = Math.max(0, Math.min(100, p));
@@ -304,66 +398,67 @@ function barSvg(p) {
 
 function relUntil(d) {
   let mins = Math.round((d.getTime() - Date.now()) / 60000);
-  if (mins <= 0) return 'agora';
+  if (mins <= 0) return t('now');
   const days = Math.floor(mins / 1440); mins -= days * 1440;
   const h = Math.floor(mins / 60); const m = mins % 60;
-  if (days) return `em ${days}d${h ? ` ${h}h` : ''}`;
-  if (h) return `em ${h}h${m ? ` ${m}min` : ''}`;
-  return `em ${m} min`;
+  if (days) return h ? t('inDaysHours', days, h) : t('inDays', days);
+  if (h) return m ? t('inHoursMins', h, m) : t('inHours', h);
+  return t('inMins', m);
 }
 
 function absTime(d) {
-  const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const loc = locale();
+  const hm = d.toLocaleTimeString(loc, { hour: loc === 'en-US' ? 'numeric' : '2-digit', minute: '2-digit' });
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return hm;
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  if (d.toDateString() === tomorrow.toDateString()) return `amanhã ${hm}`;
+  if (d.toDateString() === tomorrow.toDateString()) return t('tomorrow', hm);
   if (d.getTime() - now.getTime() < 6 * 86400000) {
-    return `${d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')} ${hm}`;
+    return `${d.toLocaleDateString(loc, { weekday: 'short' }).replace('.', '')} ${hm}`;
   }
-  return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hm}`;
+  return `${d.toLocaleDateString(loc, { day: '2-digit', month: '2-digit' })} ${hm}`;
 }
 
 function relAgo(d) {
   const mins = Math.floor((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return 'agora mesmo';
-  if (mins < 60) return `há ${mins} min`;
+  if (mins < 1) return t('justNow');
+  if (mins < 60) return t('minsAgo', mins);
   const h = Math.floor(mins / 60);
-  return `há ${h}h${mins % 60 ? ` ${mins % 60}min` : ''}`;
+  return mins % 60 ? t('hoursMinsAgo', h, mins % 60) : t('hoursAgo', h);
 }
 
 function limitBlock(label, utilization, resetsAt) {
   if (utilization === null || utilization === undefined) {
     return `**${esc(label)}** · --\n\n`;
   }
-  const reset = resetsAt ? `Reinicia ${relUntil(resetsAt)} · ${absTime(resetsAt)}` : 'Reinício desconhecido';
+  const reset = resetsAt ? t('resets', relUntil(resetsAt), absTime(resetsAt)) : t('resetUnknown');
   return `**${esc(label)}** · ${Math.round(utilization)}%  \n${barSvg(utilization)}  \n${muted(reset)}\n\n`;
 }
 
 function footer() {
-  const when = lastSuccessAt ? `Atualizado ${relAgo(lastSuccessAt)}` : 'Sem dados ainda';
-  return `${muted(when)} &nbsp;·&nbsp; [$(refresh) Atualizar](command:claudeUsage.refresh)`;
+  const when = lastSuccessAt ? t('updated', relAgo(lastSuccessAt)) : t('noData');
+  return `${muted(when)} &nbsp;·&nbsp; [$(refresh) ${t('refresh')}](command:claudeUsage.refresh)`;
 }
 
 function buildTooltip(d, stale) {
   const md = newMd();
-  md.appendMarkdown(`**Uso do Claude**${d.plan ? ` · ${esc(cap(d.plan))}` : ''}\n\n`);
+  md.appendMarkdown(`**${t('title')}**${d.plan ? ` · ${esc(cap(d.plan))}` : ''}\n\n`);
 
   if (stale) {
     md.appendMarkdown(
-      `$(warning) **Desatualizado:** a última consulta falhou.  \n${muted(esc(lastError))}  \n` +
-      `[Ver log](command:claudeUsage.showLog)\n\n`
+      `$(warning) ${t('stale')}  \n${muted(esc(lastError))}  \n` +
+      `[${t('viewLog')}](command:claudeUsage.showLog)\n\n`
     );
   }
 
   if (!d.available) {
-    md.appendMarkdown(muted('Limites de uso não disponíveis para esta conta.') + '\n\n');
+    md.appendMarkdown(muted(t('notAvailable')) + '\n\n');
   } else {
-    md.appendMarkdown(limitBlock('Sessão (5h)', d.fiveHour && d.fiveHour.utilization, d.fiveHour && d.fiveHour.resetsAt));
-    md.appendMarkdown(limitBlock('Semanal', d.sevenDay && d.sevenDay.utilization, d.sevenDay && d.sevenDay.resetsAt));
+    md.appendMarkdown(limitBlock(t('session'), d.fiveHour && d.fiveHour.utilization, d.fiveHour && d.fiveHour.resetsAt));
+    md.appendMarkdown(limitBlock(t('weekly'), d.sevenDay && d.sevenDay.utilization, d.sevenDay && d.sevenDay.resetsAt));
     if (d.models.length) {
-      md.appendMarkdown('---\n\n' + muted('Por modelo') + '\n\n');
-      for (const m of d.models) md.appendMarkdown(limitBlock(m.name, m.utilization, m.resetsAt));
+      md.appendMarkdown('---\n\n' + muted(t('byModel')) + '\n\n');
+      for (const m of d.models) md.appendMarkdown(limitBlock(m.name || t('model'), m.utilization, m.resetsAt));
     }
   }
 
@@ -378,12 +473,12 @@ function cap(s) {
 // ---------- util ----------
 
 function ts() {
-  return new Date().toLocaleString('pt-BR');
+  return new Date().toISOString();
 }
 
 function logError(ctx, err) {
   const msg = (err && err.stack) || (err && err.message) || String(err);
-  log.appendLine(`[${ts()}] ERRO ${ctx}: ${msg}`);
+  log.appendLine(`[${ts()}] ERROR ${ctx}: ${msg}`);
 }
 
 module.exports = { activate, deactivate };

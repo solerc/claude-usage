@@ -1,8 +1,8 @@
 {
   "name": "claude-usage",
   "displayName": "Claude Usage",
-  "description": "Mostra o uso do plano Claude (5h / semanal) na barra de status.",
-  "version": "0.2.0",
+  "description": "%description%",
+  "version": "0.3.0",
   "publisher": "local",
   "private": true,
   "license": "MIT",
@@ -16,11 +16,13 @@
     "commands": [
       {
         "command": "claudeUsage.refresh",
-        "title": "Claude Usage: Atualizar agora"
+        "title": "%command.refresh%",
+        "category": "Claude Usage"
       },
       {
         "command": "claudeUsage.showLog",
-        "title": "Claude Usage: Mostrar log"
+        "title": "%command.showLog%",
+        "category": "Claude Usage"
       }
     ],
     "configuration": {
@@ -30,7 +32,14 @@
           "type": "number",
           "default": 5,
           "minimum": 1,
-          "description": "Intervalo, em minutos, entre atualizações automáticas (só com a janela em foco)."
+          "description": "%config.refreshMinutes%"
+        },
+        "claudeUsage.language": {
+          "type": "string",
+          "enum": ["auto", "en", "pt-br"],
+          "enumDescriptions": ["%config.language.auto%", "English", "Português (Brasil)"],
+          "default": "auto",
+          "description": "%config.language%"
         }
       }
     }

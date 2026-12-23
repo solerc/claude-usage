@@ -1,0 +1,8 @@
+{
+  "description": "Shows your Claude plan usage (5-hour and weekly limits) in the status bar.",
+  "command.refresh": "Refresh now",
+  "command.showLog": "Show log",
+  "config.refreshMinutes": "Minutes between automatic refreshes (only while the window is focused).",
+  "config.language": "Language of the status bar item and tooltip.",
+  "config.language.auto": "Follow VS Code's display language"
+}

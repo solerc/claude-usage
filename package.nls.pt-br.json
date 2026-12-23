@@ -1,0 +1,8 @@
+{
+  "description": "Mostra o uso do plano Claude (limites de 5 horas e semanal) na barra de status.",
+  "command.refresh": "Atualizar agora",
+  "command.showLog": "Mostrar log",
+  "config.refreshMinutes": "Minutos entre atualizações automáticas (só com a janela em foco).",
+  "config.language": "Idioma do item da barra de status e do tooltip.",
+  "config.language.auto": "Seguir o idioma de exibição do VS Code"
+}
